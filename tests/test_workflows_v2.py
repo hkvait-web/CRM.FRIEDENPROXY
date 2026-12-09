@@ -209,3 +209,21 @@ def test_existing_database_without_new_column_is_upgraded(crm, tmp_path, monkeyp
     again = importlib.import_module("app")
     with again.app.app_context():
         assert "denied_permissions" in {c["name"] for c in inspect(again.db.engine).get_columns("user")}
+
+
+def test_accept_and_invoice_in_one_step_from_approved_quotation(crm):
+    owner = signed_in(crm, *OWNER)
+    quote_id = make_accepted_quote(crm, owner)
+    assert owner.post(f"/quotations/{quote_id}/approve").status_code == 302
+    page = owner.get(f"/quotations/{quote_id}").get_data(as_text=True)
+    assert "Accept &amp; create invoice" in page
+    r = owner.post(f"/quotations/{quote_id}/accept-and-invoice")
+    assert r.status_code == 302 and "/invoices/" in r.headers["Location"]
+    with crm.app.app_context():
+        assert crm.db.session.get(crm.Quotation, quote_id).status == "Accepted"
+        assert crm.Invoice.query.count() == 1
+        assert crm.Project.query.filter_by(quotation_id=quote_id).count() == 1
+    # clicking again does not duplicate anything
+    owner.post(f"/quotations/{quote_id}/accept-and-invoice")
+    with crm.app.app_context():
+        assert crm.Invoice.query.count() == 1

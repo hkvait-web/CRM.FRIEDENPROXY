@@ -2515,6 +2515,54 @@ def create_app():
         flash(f"{quote.display_ref} approved. It is now ready to send to the customer.", "success")
         return redirect(safe_next_url(request.form.get("next")) or url_for("quotation_detail", quotation_id=quote.id))
 
+    def finish_quotation_acceptance(quote):
+        """Activate the customer and create the job record for an accepted quotation."""
+        quote.client.lifecycle_stage = "Active"
+        existing_job = Project.query.filter_by(quotation_id=quote.id).first()
+        if not existing_job:
+            project = Project(
+                client_id=quote.client_id, quotation_id=quote.id,
+                project_name=quote.subject, reference=f"FP-JOB-{local_today().year}",
+                job_sheet_no=f"FP/JS/{local_today().year}",
+                status="Awarded", value=quote.amount, job_type="Installation / Project",
+                site_location=quote.client.address or quote.client.city,
+                work_scope="\n".join(item.description for item in quote.items),
+                notes=f"Created automatically from accepted quotation {quote.display_ref}.",
+            )
+            db.session.add(project)
+            db.session.flush()
+            project.reference = f"FP/PRJ/{local_today().year}/{project.id:05d}"
+            project.job_sheet_no = f"FP/JS/{local_today().year}/{project.id:05d}"
+        if quote.followup_date:
+            quote.followup_date = None
+
+    @app.post("/quotations/<int:quotation_id>/accept-and-invoice")
+    @permission_required("quotations.approve")
+    def accept_and_invoice(quotation_id):
+        """Shortcut: approved quotation -> sent -> accepted (+ job) -> issued invoice."""
+        quote = db.get_or_404(Quotation, quotation_id)
+        if not has_permission(current_user, "invoices.create"):
+            abort(403)
+        if quote.valid_until and quote.valid_until < local_today() and quote.status in {"Approved", "Sent to Customer", "Under Negotiation"}:
+            record_quotation_status(quote, "Expired", current_user.id, "Quotation expired before it was accepted.")
+            db.session.commit()
+            flash("This quotation has expired. Create a revision first.", "warning")
+            return redirect(url_for("quotation_detail", quotation_id=quote.id))
+        if quote.status not in {"Approved", "Sent to Customer", "Under Negotiation", "Accepted"}:
+            flash("Only approved quotations can be turned into an invoice.", "warning")
+            return redirect(url_for("quotation_detail", quotation_id=quote.id))
+        if quote.status == "Approved":
+            quote.sent_date = local_today()
+            quote.sent_at = datetime.utcnow()
+            record_quotation_status(quote, "Sent to Customer", current_user.id, "Marked as sent while creating the invoice.")
+        if quote.status != "Accepted":
+            record_quotation_status(quote, "Accepted", current_user.id, "Accepted by the customer; invoice created in one step.")
+            finish_quotation_acceptance(quote)
+            db.session.flush()
+            sync_client_categories([quote.client], actor_id=current_user.id)
+        db.session.commit()
+        return create_invoice_from_quotation(quotation_id)
+
     @app.post("/quotations/<int:quotation_id>/status")
     @permission_required("quotations.approve")
     def transition_quotation(quotation_id):
@@ -2534,24 +2582,7 @@ def create_app():
         note = request.form.get("note", "").strip() or None
         record_quotation_status(quote, new_status, current_user.id, note)
         if new_status == "Accepted":
-            quote.client.lifecycle_stage = "Active"
-            existing_job = Project.query.filter_by(quotation_id=quote.id).first()
-            if not existing_job:
-                project = Project(
-                    client_id=quote.client_id, quotation_id=quote.id,
-                    project_name=quote.subject, reference=f"FP-JOB-{local_today().year}",
-                    job_sheet_no=f"FP/JS/{local_today().year}",
-                    status="Awarded", value=quote.amount, job_type="Installation / Project",
-                    site_location=quote.client.address or quote.client.city,
-                    work_scope="\n".join(item.description for item in quote.items),
-                    notes=f"Created automatically from accepted quotation {quote.display_ref}.",
-                )
-                db.session.add(project)
-                db.session.flush()
-                project.reference = f"FP/PRJ/{local_today().year}/{project.id:05d}"
-                project.job_sheet_no = f"FP/JS/{local_today().year}/{project.id:05d}"
-            if quote.followup_date:
-                quote.followup_date = None
+            finish_quotation_acceptance(quote)
         db.session.flush()
         sync_client_categories([quote.client], actor_id=current_user.id)
         db.session.commit()
