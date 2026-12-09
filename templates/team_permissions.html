@@ -1,0 +1,44 @@
+{% extends 'base.html' %}
+{% block title %}Access control · FRIEDEN PROXY{% endblock %}
+{% block crumb %}Access control{% endblock %}
+{% block content %}
+<div class="page-heading"><div><div class="section-kicker">ACCESS CONTROL</div><h1>Who can <em>do what.</em></h1><p>Start from a person's role, then switch individual abilities on or off. Changes apply the next time they open a page.</p></div>{% if is_owner %}<a class="btn btn-secondary-custom" href="{{ url_for('accounts') }}"><i class="bi bi-person-plus"></i> Users & accounts</a>{% endif %}</div>
+<div class="team-layout">
+  <section class="panel team-list-panel"><div class="panel-heading"><div><div class="section-kicker">SELECT A PERSON</div><h2>Team accounts</h2></div></div>
+    <div class="team-list">{% for user in users %}<a class="team-row access-user-row permission-user-link {% if selected_user and selected_user.id == user.id %}selected{% endif %}" href="{{ url_for('manage_team_permissions', user_id=user.id) }}"><span class="company-avatar">{{ user.full_name[:1]|upper }}</span><div class="team-member-info"><strong>{{ user.full_name }}</strong><span>{{ user.email }}</span><small>{{ role_labels.get(user.role, user.role) }} · {{ 'Active' if user.active else 'Disabled' }}</small></div><i class="bi bi-chevron-right"></i></a>{% else %}<div class="empty-inline"><strong>No team accounts yet</strong><span>The Platform Owner can add people under Users & accounts.</span></div>{% endfor %}</div>
+  </section>
+  <section class="panel add-member-panel">
+  {% if selected_user %}
+    <div class="panel-heading"><div><div class="section-kicker">ACCESS FOR</div><h2>{{ selected_user.full_name }}</h2><small>{{ role_labels.get(selected_user.role, selected_user.role) }} role · ticked items are allowed.</small></div><span class="side-card-icon"><i class="bi bi-person-gear"></i></span></div>
+    <form method="post" id="permissionForm"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="user_id" value="{{ selected_user.id }}">
+    {% for group_label, keys in permission_groups %}<div class="permission-group"><strong>{{ group_label }}</strong>
+      {% for key in keys %}{% if key in permission_catalog %}{% set on = key in effective_permissions %}{% set locked = key not in acting_permissions %}
+      <label class="permission-option"><input type="checkbox" name="permissions" value="{{ key }}" data-key="{{ key }}" {% if on %}checked{% endif %} {% if locked and not on %}disabled{% endif %}><span>{{ permission_catalog[key] }}
+        {% if key in role_defaults and on %}<small>(role default)</small>{% elif key in role_defaults and not on %}<small class="perm-removed">(removed from role)</small>{% elif on %}<small class="perm-added">(added)</small>{% endif %}</span></label>{% endif %}{% endfor %}</div>{% endfor %}
+    <div class="form-actions-bar"><button class="btn btn-secondary-custom" type="submit" name="reset" value="1" data-confirm-click="Reset this person to their role's default access?"><i class="bi bi-arrow-counterclockwise"></i> Reset to role defaults</button><button class="btn btn-primary-custom" type="submit"><i class="bi bi-shield-check"></i> Save access</button></div>
+    </form>
+    <p class="panel-subtitle">Some abilities depend on others. Ticking one switches on what it needs; unticking one switches off what needs it.</p>
+  {% else %}<div class="empty-state"><span class="empty-icon"><i class="bi bi-person-lock"></i></span><h3>Select a person</h3><p>Choose a team account to review and change their access.</p></div>{% endif %}
+  </section>
+</div>
+{% if selected_user and permission_history %}<section class="panel quote-detail-section mt-3"><div class="panel-heading"><div><div class="section-kicker">AUDIT TRAIL</div><h2>Recent access changes</h2></div></div><div class="quote-history-list">{% for event in permission_history %}<div class="quote-history-row"><span class="quote-history-dot"></span><div><strong>{{ permission_catalog.get(event.permission_key, event.permission_key) }} · {{ 'Allowed' if event.granted else 'Removed' }}</strong><span>{{ event.created_at.strftime('%d %b %Y, %I:%M %p') }} · {{ event.changed_by.full_name if event.changed_by else 'Former user' }}</span></div></div>{% endfor %}</div></section>{% endif %}
+<script>
+(function () {
+  var form = document.getElementById('permissionForm');
+  if (!form) return;
+  var deps = {{ dependency_map|tojson }};
+  function box(key) { return form.querySelector('input[data-key="' + key + '"]'); }
+  form.addEventListener('change', function (e) {
+    var el = e.target; if (!el.dataset || !el.dataset.key) return;
+    if (el.checked) {
+      (function need(key) { (deps[key] || []).forEach(function (d) { var b = box(d); if (b && !b.checked && !b.disabled) { b.checked = true; need(d); } }); })(el.dataset.key);
+    } else {
+      (function drop(key) { Object.keys(deps).forEach(function (k) { if ((deps[k] || []).indexOf(key) >= 0) { var b = box(k); if (b && b.checked) { b.checked = false; drop(k); } } }); })(el.dataset.key);
+    }
+  });
+  form.querySelectorAll('[data-confirm-click]').forEach(function (btn) {
+    btn.addEventListener('click', function (ev) { if (!window.confirm(btn.getAttribute('data-confirm-click'))) ev.preventDefault(); });
+  });
+})();
+</script>
+{% endblock %}

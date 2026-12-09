@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+{% block title %}Quick jobs & repairs · FRIEDEN PROXY{% endblock %}
+{% block crumb %}Quick jobs & repairs{% endblock %}
+{% block content %}
+<div class="page-heading"><div><div class="section-kicker">DAILY REPAIRS</div><h1>Quick jobs <em>&amp; repairs.</em></h1><p>Log walk-in repairs, add charges as work progresses, and record customer payments.</p></div>{% if can_access('quickjobs.manage') %}<a class="btn btn-primary-custom" href="{{ url_for('new_quick_job') }}"><i class="bi bi-plus-lg"></i> New quick job</a>{% endif %}</div>
+<div class="ops-kpi-grid">
+<div class="quote-kpi"><span class="quote-kpi-label">OPEN JOBS</span><strong>{{ stats.open }}</strong></div>
+<div class="quote-kpi"><span class="quote-kpi-label">RECEIVED TODAY</span><strong>{{ stats.today_jobs }}</strong></div>
+<div class="quote-kpi quote-kpi-blue"><span class="quote-kpi-label">CHARGED TODAY · LKR</span><strong>{{ '{:,.2f}'.format(stats.today_charged) }}</strong></div>
+<div class="quote-kpi quote-kpi-green"><span class="quote-kpi-label">COLLECTED TODAY · LKR</span><strong>{{ '{:,.2f}'.format(stats.today_collected) }}</strong></div>
+<div class="quote-kpi quote-kpi-amber"><span class="quote-kpi-label">UNPAID BALANCE · LKR</span><strong>{{ '{:,.2f}'.format(stats.outstanding) }}</strong></div>
+</div>
+<section class="panel ops-section"><form class="portfolio-toolbar" method="get"><div class="search-box"><i class="bi bi-search"></i><input type="search" name="q" value="{{ search }}" placeholder="Search job no, customer, phone, item or serial..."><button type="submit"><i class="bi bi-arrow-right"></i></button></div>
+<div class="filter-controls"><select class="form-select" name="view" onchange="this.form.submit()"><option value="">All jobs</option><option value="today" {% if view=='today' %}selected{% endif %}>Received today</option><option value="open" {% if view=='open' %}selected{% endif %}>Open jobs</option><option value="unpaid" {% if view=='unpaid' %}selected{% endif %}>Unpaid balance</option></select>
+<select class="form-select" name="status" onchange="this.form.submit()"><option value="">Any status</option>{% for item in statuses %}<option value="{{ item }}" {% if selected_status==item %}selected{% endif %}>{{ item }}</option>{% endfor %}</select></div></form>
+{% if jobs %}<div class="table-responsive"><table class="table portfolio-table align-middle"><thead><tr><th>JOB</th><th>DATE</th><th>CUSTOMER</th><th>ITEM</th><th>STATUS</th><th class="text-end">CHARGED</th><th class="text-end">PAID</th><th class="text-end">BALANCE</th>{% if show_profit %}<th class="text-end">PROFIT</th>{% endif %}<th></th></tr></thead><tbody>
+{% for job in jobs %}<tr><td><a class="quote-ref-link" href="{{ url_for('quick_job_detail', job_id=job.id) }}">{{ job.job_ref }}</a></td><td>{{ job.job_date.strftime('%d %b %Y') }}</td><td><strong>{{ job.customer_name }}</strong><small class="cell-secondary">{{ job.customer_phone or '' }}</small></td><td>{{ job.item_description }}<small class="cell-secondary">{{ job.serial_number or '' }}</small></td><td><span class="quote-status quote-status-{{ job.status|lower|replace(' ', '-') }}">{{ job.status }}</span></td><td class="text-end">{{ '{:,.2f}'.format(job.charged) }}</td><td class="text-end">{{ '{:,.2f}'.format(job.paid) }}</td><td class="text-end"><strong>{{ '{:,.2f}'.format(job.balance) }}</strong><small class="cell-secondary">{{ job.payment_state }}</small></td>{% if show_profit %}<td class="text-end">{{ '{:,.2f}'.format(job.profit) }}</td>{% endif %}<td class="text-end"><a class="row-action" href="{{ url_for('quick_job_detail', job_id=job.id) }}">Open</a></td></tr>{% endfor %}</tbody></table></div>
+{% else %}<div class="empty-state"><span class="empty-icon"><i class="bi bi-tools"></i></span><h3>No quick jobs found</h3><p>Create a quick job when a customer brings in a repair.</p></div>{% endif %}</section>
+{% endblock %}

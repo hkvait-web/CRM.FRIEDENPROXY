@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% block title %}Pending approvals · FRIEDEN PROXY{% endblock %}
+{% block crumb %}Pending approvals{% endblock %}
+{% block content %}
+<div class="page-heading"><div><div class="section-kicker">APPROVAL QUEUE</div><h1>Pending <em>approvals.</em></h1><p>Every quotation waiting for a decision. Approve it, or send it back to the preparer with a note.</p></div><a class="btn btn-secondary-custom" href="{{ url_for('quotations') }}"><i class="bi bi-file-earmark-text"></i> All quotations</a></div>
+<div class="ops-kpi-grid"><div class="quote-kpi quote-kpi-amber"><span class="quote-kpi-label">WAITING FOR APPROVAL</span><strong>{{ pending|length }}</strong></div></div>
+<section class="panel ops-section"><div class="panel-heading"><div><div class="section-kicker">AWAITING DECISION</div><h2>Quotations to approve</h2></div></div>
+{% if pending %}<div class="table-responsive"><table class="table portfolio-table align-middle"><thead><tr><th>QUOTATION</th><th>CUSTOMER</th><th>PREPARED BY</th><th>SUBMITTED</th><th class="text-end">VALUE</th><th class="text-end">DECISION</th></tr></thead><tbody>
+{% for quote in pending %}<tr>
+<td><a class="quote-ref-link" href="{{ url_for('quotation_detail', quotation_id=quote.id) }}">{{ quote.display_ref }}</a><small class="cell-secondary">{{ quote.subject }}</small></td>
+<td><strong>{{ quote.customer_name_snapshot or quote.client.company_name }}</strong></td>
+<td>{{ quote.prepared_by_display }}</td>
+<td>{% set stamp = submitted.get(quote.id) %}{{ stamp.strftime('%d %b %Y, %I:%M %p') if stamp else quote.updated_at.strftime('%d %b %Y') }}</td>
+<td class="text-end"><strong>{{ quote.currency }} {{ '{:,.2f}'.format(quote.amount or 0) }}</strong></td>
+<td class="text-end"><div class="approval-actions">
+<a class="btn btn-secondary-custom" href="{{ url_for('quotation_pdf', quotation_id=quote.id) }}"><i class="bi bi-file-pdf"></i> PDF</a>
+{% if can_approve_quote(quote) %}
+<form method="post" action="{{ url_for('approve_quotation', quotation_id=quote.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ url_for('approvals') }}"><button class="btn btn-primary-custom" type="submit"><i class="bi bi-check2-circle"></i> Approve</button></form>
+<form method="post" action="{{ url_for('return_quotation_to_draft', quotation_id=quote.id) }}" class="approval-return"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ url_for('approvals') }}"><input class="form-control" name="note" maxlength="500" placeholder="Reason (optional)"><button class="btn btn-reject-small" type="submit"><i class="bi bi-arrow-counterclockwise"></i> Return</button></form>
+{% else %}<small class="cell-secondary">You prepared this one; another approver must decide.</small>{% endif %}
+</div></td></tr>{% endfor %}</tbody></table></div>
+{% else %}<div class="empty-state"><span class="empty-icon"><i class="bi bi-patch-check"></i></span><h3>Nothing waiting</h3><p>When a quotation is submitted for approval it appears here.</p></div>{% endif %}</section>
+{% if recent %}<section class="panel ops-section"><div class="panel-heading"><div><div class="section-kicker">RECENT</div><h2>Recently approved</h2></div></div><div class="table-responsive"><table class="table portfolio-table align-middle"><thead><tr><th>QUOTATION</th><th>CUSTOMER</th><th>APPROVED BY</th><th>APPROVED ON</th><th>STATUS</th></tr></thead><tbody>{% for quote in recent %}<tr><td><a class="quote-ref-link" href="{{ url_for('quotation_detail', quotation_id=quote.id) }}">{{ quote.display_ref }}</a></td><td>{{ quote.customer_name_snapshot or quote.client.company_name }}</td><td>{{ quote.approved_by_display }}</td><td>{{ quote.approved_at.strftime('%d %b %Y') }}</td><td><span class="quote-status quote-status-{{ quote.display_status|lower|replace(' ', '-') }}">{{ quote.display_status }}</span></td></tr>{% endfor %}</tbody></table></div></section>{% endif %}
+{% endblock %}
