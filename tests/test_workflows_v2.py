@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-OWNER = ("owner@example.com", "OwnerPassw0rd-long-1")
+OWNER = ("admin@friedenproxy.com", "ChangeMe-Frieden-2026")
 STAFF_PW = "StaffPassw0rd-long-1"
 
 
@@ -16,13 +16,15 @@ def crm(tmp_path, monkeypatch):
     monkeypatch.setenv("APP_ENV", "development")
     monkeypatch.setenv("SECRET_KEY", "x" * 40)
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path}/t.db")
-    monkeypatch.setenv("OWNER_EMAIL", OWNER[0])
-    monkeypatch.setenv("OWNER_PASSWORD", OWNER[1])
     monkeypatch.syspath_prepend(str(ROOT))
     for name in ("app", "permissions", "operations", "relationship_engine", "documents_pdf"):
         sys.modules.pop(name, None)
     module = importlib.import_module("app")
     module.app.config["WTF_CSRF_ENABLED"] = False
+    with module.app.app_context():
+        for u in module.User.query.all():
+            u.must_change_password = False
+        module.db.session.commit()
     yield module
     sys.modules.pop("app", None)
 

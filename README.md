@@ -24,24 +24,23 @@ Platform Owner (everything), Management, Technical Team, Worker. Use
 1. Put the contents of this folder at the root of a **private** GitHub repo (`Dockerfile`, `app.py`, `requirements.txt` must be at the top level).
 2. Railway → **New Project → Deploy from GitHub repo** → pick the repo.
 3. In the project, **+ Add → Database → PostgreSQL**.
-4. Open the web service → **Variables** and add:
+4. Open the web service → **Variables** and add just one:
 
 | Variable | Value |
 |---|---|
 | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` |
-| `SECRET_KEY` | random text, 40+ characters |
-| `APP_ENV` | `production` |
-| `COOKIE_SECURE` | `true` |
-| `APP_TIMEZONE` | `Asia/Colombo` |
-| `OWNER_EMAIL` | the owner login email |
-| `OWNER_PASSWORD` | 16+ characters |
-| `OWNER_NAME` | `Frieden Proxy Platform Owner` |
 
-5. **Settings → Networking → Generate Domain**, then open the address and sign in.
-6. Add team members under **Users & accounts**, then tune them under **Access control**.
+   (Optional: `SECRET_KEY` = long random text, `APP_TIMEZONE` = `Asia/Colombo`.)
+5. **Settings → Networking → Generate Domain**, then open the address.
+6. Sign in with the first login and change the password when asked:
 
-There are no default users. The only account that exists is the owner created
-from `OWNER_EMAIL` / `OWNER_PASSWORD`. Never commit passwords to GitHub.
+   - Email: `admin@friedenproxy.com`
+   - Password: `ChangeMe-Frieden-2026`
+
+7. Add team members under **Users & accounts**, then tune them under **Access control**.
+
+The first login is created automatically only when no administrator exists yet.
+Change its password immediately. Never commit real passwords to GitHub.
 
 Updating an existing deployment: replace the repo files and push to `main`.
 New database columns and tables are added automatically at start-up; existing data is kept.

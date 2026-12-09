@@ -1520,6 +1520,10 @@ def build_job_sheet_pdf(project):
     return buffer.getvalue()
 
 
+DEFAULT_ADMIN_EMAIL = "admin@friedenproxy.com"
+DEFAULT_ADMIN_PASSWORD = "ChangeMe-Frieden-2026"
+
+
 def create_app():
     app = Flask(__name__)
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
@@ -1529,10 +1533,11 @@ def create_app():
     app_env = os.getenv("APP_ENV", "development").strip().lower()
     is_production = app_env in {"production", "prod"}
     secret_key = os.getenv("SECRET_KEY", "").strip()
-    if is_production and len(secret_key) < 32:
-        raise RuntimeError("In production, SECRET_KEY must be set to a random value of at least 32 characters.")
-    if not secret_key:
-        secret_key = "local-development-only-change-before-deployment"
+    if len(secret_key) < 32:
+        # No SECRET_KEY needed to get started: derive a stable key from the
+        # database URL (which is itself private). Set SECRET_KEY to override.
+        import hashlib
+        secret_key = hashlib.sha256(("frieden-proxy|" + os.getenv("DATABASE_URL", "local")).encode()).hexdigest()
 
     app.config["SECRET_KEY"] = secret_key
     app.config["DEBUG"] = (not is_production and os.getenv("FLASK_DEBUG") == "1")
@@ -1546,11 +1551,9 @@ def create_app():
     app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024
 
     raw_database_url = os.getenv("DATABASE_URL", "").strip()
-    if is_production and not raw_database_url:
-        raise RuntimeError("In production, DATABASE_URL must point to a persistent PostgreSQL database.")
     database_url = raw_database_url or "sqlite:///client_manager.db"
-    if is_production and database_url.startswith("sqlite:"):
-        raise RuntimeError("SQLite is for local development only. Configure PostgreSQL through DATABASE_URL.")
+    if database_url.startswith("sqlite:"):
+        app.logger.warning("DATABASE_URL is not set: using temporary SQLite. Data is lost on every redeploy. Set DATABASE_URL to PostgreSQL.")
     if database_url.startswith("postgres://"):
         database_url = database_url.replace("postgres://", "postgresql+psycopg://", 1)
     elif database_url.startswith("postgresql://") and "+psycopg" not in database_url:
@@ -1721,37 +1724,16 @@ def create_app():
             db.session.add(AppMigration(key="quotation-status-semantics-v2"))
             db.session.commit()
 
-        # No public registration or first-visit setup exists. The platform owner
-        # is bootstrapped only from private deployment environment variables.
-        owner_email = os.getenv("OWNER_EMAIL", "").strip().lower()
-        owner_password = os.getenv("OWNER_PASSWORD", "")
-        owner_name = os.getenv("OWNER_NAME", "Frieden Proxy Platform Owner").strip()
-        if bool(owner_email) != bool(owner_password):
-            raise RuntimeError("Set both OWNER_EMAIL and OWNER_PASSWORD to provision the platform owner.")
-        if owner_email and "@" not in owner_email:
-            raise RuntimeError("OWNER_EMAIL must be a valid email address.")
-        if owner_email and len(owner_password) < 16:
-            raise RuntimeError("OWNER_PASSWORD must contain at least 16 characters.")
-
-        owner = User.query.filter_by(role="owner").order_by(User.id.asc()).first()
-        if owner_email and owner_password:
-            if owner is None:
-                owner = User.query.filter_by(email=owner_email).first()
-            if owner is None:
-                owner = User(full_name=owner_name or "Frieden Proxy Platform Owner", email=owner_email)
-                db.session.add(owner)
-            elif owner.email != owner_email:
-                email_in_use = User.query.filter(User.email == owner_email, User.id != owner.id).first()
-                if email_in_use:
-                    raise RuntimeError("OWNER_EMAIL is already assigned to another user account.")
-                owner.email = owner_email
-            owner.full_name = owner_name or "Frieden Proxy Platform Owner"
-            owner.role = "owner"
-            owner.active = True
-            owner.must_change_password = False
-            # Private deployment environment values remain the source of truth
-            # for owner credentials; changing them and restarting rotates access.
-            owner.set_password(owner_password)
+        # Simple first login: if no administrator exists yet, create one.
+        # The password must be changed at the first sign-in.
+        if User.query.filter_by(role="owner").first() is None:
+            admin = User.query.filter_by(email=DEFAULT_ADMIN_EMAIL).first() or User(
+                full_name="Frieden Proxy Admin", email=DEFAULT_ADMIN_EMAIL)
+            admin.role = "owner"
+            admin.active = True
+            admin.must_change_password = True
+            admin.set_password(DEFAULT_ADMIN_PASSWORD)
+            db.session.add(admin)
             db.session.flush()
 
         # Preserve existing non-owner accounts as Management during the role upgrade.
@@ -1876,9 +1858,6 @@ def create_app():
     @app.route("/account/password", methods=["GET", "POST"])
     @login_required
     def change_password():
-        if current_user.role == "owner":
-            flash("The platform owner password is managed through private deployment settings.", "info")
-            return redirect(url_for("dashboard"))
         if request.method == "POST":
             current_password = request.form.get("current_password", "")
             new_password = request.form.get("new_password", "")
